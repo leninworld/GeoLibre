@@ -1714,6 +1714,26 @@ class TestCliConvert:
         assert report.feature_count == 2
         assert json.loads(output.read_text(encoding="utf-8"))["features"] == features
 
+    def test_convert_preserves_unicode_line_separator_in_ndjson_string(
+        self, tmp_path: Path
+    ) -> None:
+        feature = {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [1, 2]},
+            "properties": {"label": "north\u2028south"},
+        }
+        ndjson_in = tmp_path / "unicode-separator.ndjson"
+        ndjson_in.write_text(
+            json.dumps(feature, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        output = tmp_path / "out.geojson"
+        report = convert_dataset(ndjson_in, output)
+
+        assert report.feature_count == 1
+        assert json.loads(output.read_text(encoding="utf-8"))["features"] == [feature]
+
 
 class TestCliSecurityAndEdgeCases:
     def test_validate_clean_preferences_and_third_party_plugin_settings(
