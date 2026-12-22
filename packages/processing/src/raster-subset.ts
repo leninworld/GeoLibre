@@ -6,12 +6,18 @@
 // sidecar required. These are thin, lazily-loaded wrappers so the ~5 MB WASI
 // runtime only downloads the first time a subset is extracted.
 import type {
-  ExtractCogSubsetOptions,
+  ExtractCogSubsetOptions as WasmExtractCogSubsetOptions,
   ExtractWmsSubsetOptions,
   ExtractXyzTileSubsetOptions,
 } from "geolibre-wasm/tools";
+import { normalizeRasterBands, type RasterBandSelection } from "./raster-bands";
 
-export type { ExtractCogSubsetOptions, ExtractWmsSubsetOptions, ExtractXyzTileSubsetOptions };
+export interface ExtractCogSubsetOptions extends Omit<WasmExtractCogSubsetOptions, "bands"> {
+  /** Ordered 1-based source band numbers. Omitted selects every band. */
+  bands?: RasterBandSelection;
+}
+
+export type { ExtractWmsSubsetOptions, ExtractXyzTileSubsetOptions };
 
 /** The subset of `geolibre-wasm/tools` used by the raster-subset extractors. */
 interface SubsetModule {
@@ -55,7 +61,7 @@ export async function extractCogSubset(
   opts: ExtractCogSubsetOptions,
 ): Promise<Uint8Array> {
   const module = await loadSubsetModule();
-  return module.extractCogSubset(source, opts);
+  return module.extractCogSubset(source, { ...opts, bands: normalizeRasterBands(opts.bands) });
 }
 
 /**

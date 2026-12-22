@@ -43,13 +43,14 @@ export async function convertGeoTiffToCog(
   bytes: Uint8Array,
   options: ConvertGeoTiffToCogOptions = {},
 ): Promise<Uint8Array> {
-  const { signal, transferInput, compression, overviews, float64 } = options;
+  const { signal, transferInput, compression, overviews, float64, bands } = options;
   signal?.throwIfAborted();
   if (typeof Worker === "undefined") {
     const result = await convertInline(bytes, {
       compression,
       overviews,
       float64,
+      bands,
     });
     signal?.throwIfAborted();
     return result;
@@ -104,6 +105,7 @@ export async function convertGeoTiffToCog(
             compression,
             overviews,
             ...(float64 === undefined ? {} : { float64 }),
+            ...(bands === undefined ? {} : { bands }),
           },
         } satisfies CogConvertRequest,
         [input.buffer as ArrayBuffer],

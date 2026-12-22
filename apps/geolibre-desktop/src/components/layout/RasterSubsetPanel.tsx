@@ -1,4 +1,5 @@
 import { type GeoLibreLayer, useAppStore } from "@geolibre/core";
+import { normalizeRasterBands } from "@geolibre/processing";
 import type { MapEngine } from "@geolibre/map";
 import { Button, Input, Label, Textarea } from "@geolibre/ui";
 import {
@@ -182,6 +183,7 @@ export function RasterSubsetPanel({
   const [zoom, setZoom] = useState("");
   const [outputCrs, setOutputCrs] = useState("");
   const [nodata, setNodata] = useState("");
+  const [bands, setBands] = useState("");
   const [extraArgs, setExtraArgs] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [running, setRunning] = useState(false);
@@ -254,6 +256,7 @@ export function RasterSubsetPanel({
     setResolution("");
     setOutputCrs("");
     setNodata("");
+    setBands("");
     setExtraArgs("");
     setShowAdvanced(false);
     setError(null);
@@ -395,6 +398,7 @@ export function RasterSubsetPanel({
       if (nd !== undefined && !Number.isFinite(nd)) {
         throw new Error(t("rasterSubset.errorNodata"));
       }
+      const selectedBands = normalizeRasterBands(bands, Number(liveLayer.metadata.bandCount) || null);
       const extra = parseExtraArgs(extraArgs);
       if (extra === null) {
         throw new Error(t("rasterSubset.errorAdditionalArgs"));
@@ -405,6 +409,7 @@ export function RasterSubsetPanel({
         zoom: kind === "xyz" ? Number(zoom) : undefined,
         outputCrs: crs,
         nodata: nd,
+        bands: kind === "cog" ? selectedBands : undefined,
         extra,
         signal: controller.signal,
       });
@@ -424,7 +429,7 @@ export function RasterSubsetPanel({
         setRunning(false);
       }
     }
-  }, [layer, bbox, resolution, zoom, outputCrs, nodata, extraArgs, kind, t]);
+  }, [layer, bbox, resolution, zoom, outputCrs, nodata, bands, extraArgs, kind, t]);
 
   if (!layer || !kind) return null;
 
@@ -592,6 +597,25 @@ export function RasterSubsetPanel({
 
             {showAdvanced ? (
               <div className="space-y-3 rounded-md border border-border p-3">
+                {kind === "cog" ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="subset-bands" className="text-xs">
+                      {t("rasterSubset.bands")}
+                    </Label>
+                    <Input
+                      id="subset-bands"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder={t("rasterSubset.bandsPlaceholder")}
+                      value={bands}
+                      onChange={(event) => {
+                        setBands(event.target.value);
+                        clearStatus();
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">{t("rasterSubset.bandsHint")}</p>
+                  </div>
+                ) : null}
                 <div className="space-y-1">
                   <Label htmlFor="subset-output-crs" className="text-xs">
                     {t("rasterSubset.outputCrs")}

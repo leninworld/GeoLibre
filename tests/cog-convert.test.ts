@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { before, describe, it } from "node:test";
 import { CogBuilder, GeoTiffReader } from "geolibre-wasm";
+import { extractCogSubset, initTools } from "geolibre-wasm/tools";
 import { fromArrayBuffer } from "geotiff";
 import {
   COG_WASM_COMPRESSIONS,
@@ -32,6 +33,64 @@ const wasmBytes = new Uint8Array(
 describe("convertGeoTiffToCog", () => {
   before(async () => {
     await initCogWasm(wasmBytes);
+    await initTools(
+      readFileSync(
+        fileURLToPath(new URL("../node_modules/geolibre-wasm/geolibre-cli.wasm", import.meta.url)),
+      ),
+    );
+  });
+
+  it("exports ordered multi-band and single-band subsets while defaulting to all bands", async () => {
+    const source = await convertRasterDataToCog({
+      bands: [
+        Float32Array.from([10, 11]),
+        Float32Array.from([20, 21]),
+        Float32Array.from([30, 31]),
+      ],
+      width: 2,
+      height: 1,
+      originX: 0,
+      originY: 1,
+      resX: 1,
+      resY: 1,
+      nodata: -9999,
+      geoKeys: { GTModelTypeGeoKey: 2, GeographicTypeGeoKey: 4326 },
+    });
+
+    const readBands = async (bytes: Uint8Array) => {
+      const image = await (await fromArrayBuffer(Uint8Array.from(bytes).buffer)).getImage();
+      return Promise.all(
+        Array.from({ length: image.getSamplesPerPixel() }, async (_, band) =>
+          Array.from((await image.readRasters({ samples: [band] }))[0]),
+        ),
+      );
+    };
+
+    assert.deepEqual(await readBands(await convertGeoTiffToCog(source, { bands: [3, 1] })), [
+      [30, 31],
+      [10, 11],
+    ]);
+    assert.deepEqual(await readBands(await convertGeoTiffToCog(source, { bands: [2] })), [[20, 21]]);
+    assert.deepEqual(await readBands(await convertGeoTiffToCog(source)), [
+      [10, 11],
+      [20, 21],
+      [30, 31],
+    ]);
+    await assert.rejects(convertGeoTiffToCog(source, { bands: [4] }), /between 1 and 3/i);
+
+    const subset = await extractCogSubset(source, {
+      bbox: [0, 0, 2, 1],
+      bboxCrs: 4326,
+      bands: [3, 1],
+    });
+    assert.deepEqual(await readBands(subset), [
+      [30, 31],
+      [10, 11],
+    ]);
+    await assert.rejects(
+      extractCogSubset(source, { bbox: [0, 0, 2, 1], bboxCrs: 4326, bands: [4] }),
+      /between 1 and 3/i,
+    );
   });
 
   it("reads header-only metadata and reports the striped source as non-tiled", async () => {

@@ -31,6 +31,7 @@ import {
   type MapEngine,
 } from "@geolibre/map";
 import { importStyleText } from "@geolibre/map/style-import";
+import { normalizeRasterBands } from "@geolibre/processing";
 import { commitPendingAttributeDrafts } from "../../../lib/attribute-draft-commit";
 import { writeLayerEditsToSource } from "../../../lib/batch-layer-save";
 import { isTauri } from "../../../lib/is-tauri";
@@ -817,7 +818,21 @@ export function useLayerActions({
     async (layer: GeoLibreLayer) => {
       clearRefreshStatusTimer(layer.id);
       try {
-        const savedPath = await exportRasterLayer(layer, sanitizeExportFileName(layer.name));
+        const bandCount =
+          typeof layer.metadata.bandCount === "number" ? layer.metadata.bandCount : null;
+        const rawBands = globalThis.prompt(
+          t("layers.exportRasterBandsPrompt", {
+            range: bandCount ? `1-${bandCount}` : t("layers.exportRasterBandsPositive"),
+          }),
+          "",
+        );
+        if (rawBands === null) return;
+        const bands = normalizeRasterBands(rawBands, bandCount);
+        const savedPath = await exportRasterLayer(
+          layer,
+          sanitizeExportFileName(layer.name),
+          bands,
+        );
         // A null path means the user cancelled the save dialog, so no note.
         if (savedPath !== null) {
           // On desktop, link `localFilePath` to the exported file before clearing

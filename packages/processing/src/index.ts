@@ -640,6 +640,10 @@ export {
   type ExtractWmsSubsetOptions,
   type ExtractXyzTileSubsetOptions,
 } from "./raster-subset";
+export {
+  normalizeRasterBands,
+  type RasterBandSelection,
+} from "./raster-bands";
 
 export {
   StaticRTree,

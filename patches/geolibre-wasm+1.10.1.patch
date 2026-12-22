@@ -1,0 +1,108 @@
+diff --git a/node_modules/geolibre-wasm/tools.d.ts b/node_modules/geolibre-wasm/tools.d.ts
+index 2a7bb9c..304b0b9 100644
+--- a/node_modules/geolibre-wasm/tools.d.ts
++++ b/node_modules/geolibre-wasm/tools.d.ts
+@@ -32,6 +32,8 @@ export interface ExtractCogSubsetOptions {
+   outputCrs?: number;
+   /** Optional output nodata value. Used as reprojection fill and output nodata metadata. */
+   nodata?: number;
++  /** Ordered 1-based source band numbers. Omitted selects every band. */
++  bands?: number[];
+   /** Extra fetch options used for header and tile range requests. */
+   fetchOptions?: RequestInit;
+   /** Initial COG header prefix size in bytes. Default 262144. */
+diff --git a/node_modules/geolibre-wasm/tools.mjs b/node_modules/geolibre-wasm/tools.mjs
+index f5d875d..02906bd 100644
+--- a/node_modules/geolibre-wasm/tools.mjs
++++ b/node_modules/geolibre-wasm/tools.mjs
+@@ -590,10 +590,13 @@ async function runCogSubsetTool(args, inputFiles) {
+     const resolution = parseOptionalNumber(flags.resolution, "resolution");
+     const outputCrs = parseOptionalEpsg(flags.output_crs ?? flags.outputCrs, "output_crs");
+     const nodata = parseOptionalNumber(flags.nodata, "nodata");
++    const bands = flags.bands == null || flags.bands === true || String(flags.bands).trim() === ""
++      ? undefined
++      : String(flags.bands).split(",").map((value) => Number(value.trim()));
+     const key = outputKey(flags.output);
+ 
+     const source = await resolveCogSubsetSource({ url, inputPath, inputFiles });
+-    const bytes = await extractCogSubset(source, { bbox, bboxCrs, level, resolution, outputCrs, nodata });
++    const bytes = await extractCogSubset(source, { bbox, bboxCrs, level, resolution, outputCrs, nodata, bands });
+     stdout.push(JSON.stringify({ output: `/work/${key}`, bytes: bytes.byteLength }));
+     const files = {};
+     setOutputFile(files, key, bytes);
+@@ -1553,6 +1556,6 @@ export async function extractCogSubset(source, opts) {
+   opts = opts || {};
+   await initLibrary();
+-  const { bbox, bboxCrs, resolution, nodata } = opts || {};
++  const { bbox, bboxCrs, resolution, nodata, bands } = opts || {};
+   let { level, outputCrs } = opts || {};
+   if (!Array.isArray(bbox) || bbox.length !== 4) {
+     throw new Error("opts.bbox must be [minX,minY,maxX,maxY]");
+@@ -1572,6 +1575,10 @@ export async function extractCogSubset(source, opts) {
+   }
+   if (nodata != null && !Number.isFinite(nodata)) {
+     throw new Error("opts.nodata must be a finite number");
++  }
++  if (bands != null && (!Array.isArray(bands) || bands.length === 0 ||
++    bands.some((band) => !Number.isInteger(band) || band < 1) || new Set(bands).size !== bands.length)) {
++    throw new Error("opts.bands must be a non-empty array of unique, positive 1-based integers");
+   }
+ 
+   const reader = makeSourceReader(source, opts.fetchOptions);
+@@ -1589,10 +1596,17 @@ export async function extractCogSubset(source, opts) {
+     if (level == null) level = selectLevelForResolution(levels, gt, datasetBbox, requestedOutputBbox, resolution);
+     const selected = levels[level];
+     if (!selected) throw new Error(`level ${level} out of range`);
++    const selectedBands = bands == null
++      ? Array.from({ length: selected.bands }, (_, index) => index)
++      : bands.map((band) => band - 1);
++    if (selectedBands.some((band) => band >= selected.bands)) {
++      throw new Error(`band numbers must be between 1 and ${selected.bands}`);
++    }
++    const outputBands = selectedBands.length;
+     const win = windowFromBbox(gt, levels[0], selected, datasetBbox);
+ 
+     const tileSpecs = JSON.parse(stream.tiles_for_window(level, win.x, win.y, win.width, win.height));
+-    const out = new Float64Array(win.width * win.height * selected.bands);
++    const out = new Float64Array(win.width * win.height * outputBands);
+     const tileStride = selected.tile_width * selected.tile_height * selected.bands;
+ 
+     for (const tile of tileSpecs) {
+@@ -1612,9 +1626,9 @@ export async function extractCogSubset(source, opts) {
+       for (let row = copyY0; row < copyY1; row++) {
+         for (let col = copyX0; col < copyX1; col++) {
+           const srcPixel = ((row - tileY0) * selected.tile_width + (col - tileX0)) * selected.bands;
+-          const dstPixel = ((row - win.y) * win.width + (col - win.x)) * selected.bands;
+-          for (let band = 0; band < selected.bands; band++) {
+-            out[dstPixel + band] = decoded[srcPixel + band];
++          const dstPixel = ((row - win.y) * win.width + (col - win.x)) * outputBands;
++          for (let band = 0; band < outputBands; band++) {
++            out[dstPixel + band] = decoded[srcPixel + selectedBands[band]];
+           }
+         }
+       }
+@@ -1646,7 +1660,7 @@ export async function extractCogSubset(source, opts) {
+       finalData = reprojectSubsetNearest(
+         stream,
+         out,
+-        { x0: subsetX0, y0: subsetY0, pixelWidth: win.pixelWidth, pixelHeight: win.pixelHeight, width: win.width, height: win.height, bands: selected.bands },
++        { x0: subsetX0, y0: subsetY0, pixelWidth: win.pixelWidth, pixelHeight: win.pixelHeight, width: win.width, height: win.height, bands: outputBands },
+         { x0: requestedOutputBbox[0], y0: requestedOutputBbox[3], pixelWidth: outPixelWidth, pixelHeight: outPixelHeight, width: outWidth, height: outHeight },
+         outputCrs,
+         outputNodata,
+@@ -1664,13 +1678,13 @@ export async function extractCogSubset(source, opts) {
+       data: finalData,
+       width: finalWidth,
+       height: finalHeight,
+-      bands: selected.bands,
++      bands: outputBands,
+       sampleFormat: selected.sample_format,
+       bitsPerSample: selected.bits_per_sample,
+       geoTransform: [finalX0, finalPixelWidth, 0, finalY0, 0, finalPixelHeight],
+       epsg: finalEpsg,
+       nodata: outputNodata,
+-      palette: sourcePalette,
++      palette: selected.bands === 1 && selectedBands[0] === 0 ? sourcePalette : null,
+     };
+   } finally {
+     stream.free();

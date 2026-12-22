@@ -34,6 +34,8 @@ export interface RasterSubsetRequest {
   outputCrs?: number;
   /** Optional output nodata value. */
   nodata?: number;
+  /** Ordered 1-based source bands for COG extraction. Omitted selects all bands. */
+  bands?: number[];
   /**
    * Extra extractor options merged over the derived ones (e.g. `level`, `width`,
    * `height`, `tileSize`, `format`, `version`, `styles`), for power users. Later
@@ -137,7 +139,7 @@ export async function extractRasterSubset(
 ): Promise<Uint8Array> {
   const kind = rasterSubsetKind(layer);
   const source = layer.source as Record<string, unknown>;
-  const { bbox, resolution, outputCrs, nodata, extra, signal } = request;
+  const { bbox, resolution, outputCrs, nodata, bands, extra, signal } = request;
   // Forwarded to each extractor's internal fetches (COG byte-range reads, the
   // WMS GetMap request, XYZ tile requests) so the caller can cancel them.
   const fetchOptions = signal ? { signal } : undefined;
@@ -157,7 +159,7 @@ export async function extractRasterSubset(
 
   if (kind === "cog") {
     const cogSource = await resolveCogSource(layer, signal);
-    return extractCogSubset(cogSource, { ...common, fetchOptions });
+    return extractCogSubset(cogSource, { ...common, bands, fetchOptions });
   }
   if (kind === "wms") {
     return extractWmsSubset(String(source.url), {

@@ -11,6 +11,7 @@
 // build with no Python sidecar. See opengeos/GeoLibre#789.
 import init, { CogBuilder, GeoTiffReader, geotiff_info } from "geolibre-wasm";
 import type { RasterData } from "./raster-client";
+import { normalizeRasterBands } from "./raster-bands";
 
 /** Header-only metadata for a GeoTIFF, parsed from {@link geotiff_info}. Cheap:
  * reads only the TIFF header, never the pixel data, so it is safe on large
@@ -59,6 +60,8 @@ export const COG_WASM_COMPRESSIONS = ["deflate", "lzw", "packbits", "none"] as c
 export type CogWasmCompression = (typeof COG_WASM_COMPRESSIONS)[number];
 
 export interface ConvertGeoTiffToCogOptions {
+  /** Ordered 1-based source bands. Omitted preserves every band. */
+  bands?: number[];
   /** Encode non-byte samples as Float64 instead of the default Float32. */
   float64?: boolean;
   /** Tile compression codec. Defaults to `"deflate"`. */
@@ -180,7 +183,10 @@ export async function convertGeoTiffToCog(
         `GeoTIFF has ${samples.toLocaleString()} decoded samples, exceeding the safe browser conversion limit.`,
       );
     }
-    const { width, height, bands } = reader;
+    const { width, height, bands: sourceBandCount } = reader;
+    const selectedBands = normalizeRasterBands(options.bands, sourceBandCount) ??
+      Array.from({ length: sourceBandCount }, (_, index) => index + 1);
+    const bands = selectedBands.length;
     const builder = new CogBuilder(width, height, bands);
     try {
       const epsg = reader.epsg;
@@ -214,7 +220,17 @@ export async function convertGeoTiffToCog(
       // type. The transient f64 + f32 copies are bounded by the caller's
       // large-raster warning. The data is pixel-interleaved (band0,band1,... per
       // pixel), matching what CogBuilder expects.
-      const pixels = reader.read_all_f64();
+      const sourcePixels = reader.read_all_f64();
+      const pixels =
+        bands === sourceBandCount && selectedBands.every((band, index) => band === index + 1)
+          ? sourcePixels
+          : Float64Array.from(
+              { length: width * height * bands },
+              (_, index) =>
+                sourcePixels[
+                  Math.floor(index / bands) * sourceBandCount + (selectedBands[index % bands] - 1)
+                ],
+            );
       const isByte = info.sample_format === "uint" && info.bits_per_sample <= 8;
       if (!isByte && options.float64) return builder.write_f64(pixels);
       return isByte

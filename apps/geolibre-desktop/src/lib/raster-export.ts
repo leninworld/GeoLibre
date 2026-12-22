@@ -1,4 +1,5 @@
 import type { GeoLibreLayer } from "@geolibre/core";
+import { convertGeoTiffToCog } from "@geolibre/processing";
 
 import { saveBinaryFileWithFallback } from "./tauri-io";
 import { fetchableUrl } from "./url-utils";
@@ -41,6 +42,7 @@ export function canExportRasterLayer(layer: GeoLibreLayer): boolean {
 export async function exportRasterLayer(
   layer: GeoLibreLayer,
   baseName: string,
+  bands?: number[],
 ): Promise<string | null> {
   const url = rasterExportUrl(layer);
   if (!url) {
@@ -50,7 +52,8 @@ export async function exportRasterLayer(
   if (!response.ok) {
     throw new Error("Could not read the raster's data for export.");
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const sourceBytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = bands ? await convertGeoTiffToCog(sourceBytes, { bands }) : sourceBytes;
   return saveBinaryFileWithFallback(bytes, {
     defaultName: `${baseName}.tif`,
     filters: [{ name: "GeoTIFF", extensions: ["tif", "tiff"] }],

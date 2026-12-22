@@ -199,6 +199,19 @@ export function manifestScalarDefaults(manifest: ToolManifest): Record<string, u
  */
 function manifestToWhiteboxTool(manifest: ToolManifest): WhiteboxTool {
   const defaults = manifestScalarDefaults(manifest);
+  const params = [...(manifest.params ?? [])];
+  // geolibre-wasm 1.10.1's embedded manifest predates its patched host-side
+  // band selector. Expose the optional CLI flag in Processing until the
+  // upstream manifest carries it itself.
+  if (manifest.id === "extract_cog_subset" && !params.some((param) => param.name === "bands")) {
+    params.push({
+      name: "bands",
+      description: "1-based band numbers separated by commas. Leave blank for all bands.",
+      required: false,
+      data_kind: "string",
+      schema: { kind: "string" },
+    });
+  }
   return {
     id: manifest.id,
     display_name: manifest.display_name,
@@ -206,7 +219,7 @@ function manifestToWhiteboxTool(manifest: ToolManifest): WhiteboxTool {
     category: manifest.category,
     license_tier: manifest.license_tier,
     source: manifest.source?.toLowerCase() === "geolibre" ? "geolibre" : undefined,
-    params: (manifest.params ?? []).map((param) => {
+    params: params.map((param) => {
       const mapped: WhiteboxToolParameter = {
         name: param.name,
         description: param.description,
